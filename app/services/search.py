@@ -107,9 +107,13 @@ class SearchService:
             return status, []
 
         try:
+            provider_timeout = (
+                5.0 if provider.name == "wikimedia"
+                else settings.request_timeout * 2
+            )
             results = await asyncio.wait_for(
                 provider.search(lat, lon, radius_m, date_from, date_to),
-                timeout=settings.request_timeout * 2,
+                timeout=provider_timeout,
             )
             status = ProviderStatus(
                 status="ok",
