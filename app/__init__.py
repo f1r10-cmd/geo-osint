@@ -1,0 +1,1 @@
+"""GeoImage Finder application package."""

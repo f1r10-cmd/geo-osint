@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoImage Finder</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+<style>
+:root {
+  --bg: #0d1117; --panel: #161d27; --border: #2a3444;
+  --text: #e6edf3; --muted: #8b98a9; --accent: #4c8dff;
+  --ok: #3fb950; --err: #f85149; --skip: #d29922; --pano: #bc8cff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif; }
+.layout { display: grid; grid-template-columns: 380px 1fr; min-height: 100vh; }
+.side { background: var(--panel); border-right: 1px solid var(--border);
+  padding: 20px; overflow-y: auto; max-height: 100vh; }
+.main { display: flex; flex-direction: column; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.subtitle { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+.section-title { color: var(--muted); font-size: 11px; text-transform: uppercase;
+  letter-spacing: .5px; margin: 18px 0 8px; }
+label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+input, select { width: 100%; padding: 9px 10px; border-radius: 7px;
+  border: 1px solid var(--border); background: #0d1117; color: var(--text);
+  font-size: 14px; margin-bottom: 10px; }
+button { border: 0; border-radius: 7px; padding: 11px; cursor: pointer;
+  font-weight: 600; font-size: 14px; }
+.btn-search { width: 100%; background: var(--accent); color: white; margin-top: 8px; }
+.btn-search:disabled { opacity: .5; cursor: wait; }
+.btn-geoloc { width: 100%; background: var(--border); color: var(--text);
+  font-size: 12px; margin-bottom: 10px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.checks label { display: flex; align-items: center; gap: 8px; color: var(--text);
+  font-size: 13px; margin-bottom: 7px; cursor: pointer; }
+.checks input { width: auto; margin-bottom: 0; }
+.statuses { display: flex; flex-direction: column; gap: 6px; }
+.status-item { display: flex; justify-content: space-between; font-size: 12px;
+  padding: 7px 10px; border-radius: 6px; background: #0d1117;
+  border: 1px solid var(--border); }
+.status-item .dot { font-weight: 700; }
+.status-item.ok .dot { color: var(--ok); }
+.status-item.error .dot { color: var(--err); }
+.status-item.skipped .dot { color: var(--skip); }
+#map { flex: 1; min-height: 380px; z-index: 0; }
+.results-bar { display: flex; gap: 16px; align-items: center; padding: 10px 20px;
+  border-top: 1px solid var(--border); background: var(--panel); font-size: 13px; }
+.results-bar .muted { color: var(--muted); }
+#cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+  padding: 0 20px 20px; max-height: 55vh; overflow-y: auto; }
+.card { background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden; }
+.card img { width: 100%; height: 170px; object-fit: cover; display: block;
+  background: #223; cursor: pointer; }
+.card-body { padding: 11px 13px; }
+.card h3 { margin: 0 0 7px; font-size: 13px; overflow-wrap: anywhere; }
+.meta { color: var(--muted); font-size: 11px; line-height: 1.7; }
+.tag { display: inline-block; padding: 3px 7px; border-radius: 4px;
+  font-size: 10px; font-weight: 600; margin-bottom: 7px; }
+.tag.photo { background: #153c2c; color: #4ade80; }
+.tag.street { background: #1c3050; color: #7cb8ff; }
+.tag.panorama { background: #321a54; color: var(--pano); }
+.tag.aerial { background: #4a3a12; color: #fbbf24; }
+.tag.satellite { background: #3a1414; color: #fb7185; }
+.links { margin-top: 8px; font-size: 11px; }
+.links a { color: var(--accent); text-decoration: none; margin-right: 10px; }
+.pano-btn { background: var(--pano); color: #150c24; padding: 4px 8px;
+  font-size: 11px; margin-top: 8px; }
+#panoModal { display: none; position: fixed; inset: 0; z-index: 1000;
+  background: rgba(0,0,0,.95); padding: 50px 15px 15px; }
+#panoView { width: 100%; height: 100%; border-radius: 8px; }
+.close-btn { position: absolute; right: 15px; top: 15px; z-index: 1001;
+  background: #333; color: white; }
+.empty { text-align: center; color: var(--muted); padding: 40px 20px; }
+@media(max-width: 1100px) { .layout { grid-template-columns: 1fr; }
+  .side { max-height: none; } #cards { grid-template-columns: 1fr 1fr; } }
+
+/* ===== IMAGE GRID FIX ===== */
+#cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-auto-rows: minmax(320px, max-content);
+  align-content: start;
+  align-items: start;
+  gap: 16px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.card {
+  min-width: 0;
+  min-height: 320px;
+  height: auto;
+  align-self: start;
+}
+
+.card img {
+  display: block;
+  width: 100%;
+  height: 190px !important;
+  min-height: 190px;
+  max-height: 190px;
+  object-fit: cover;
+  object-position: center;
+}
+
+#lightbox {
+  display: none;
+  place-items: center;
+}
+
+#lightbox img {
+  width: auto;
+  height: auto;
+  max-width: 95vw;
+  max-height: 90vh;
+  object-fit: contain;
+}
+
+@media (max-width: 1100px) {
+  #cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 650px) {
+  #cards {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <h1>GeoImage Finder</h1>
+    <div class="subtitle">Koordinat əsaslı şəkil və 360° panorama axtarışı</div>
+
+    <label>Latitude</label>
+    <input id="lat" type="number" step="any" value="40.4093">
+    <label>Longitude</label>
+    <input id="lon" type="number" step="any" value="49.8671">
+    <button class="btn-geoloc" onclick="useMyLocation()">Mənim mövqeyimdən istifadə et</button>
+
+    <div class="row2">
+      <div><label>Radius (m)</label>
+        <input id="radius" type="number" min="1" max="10000" value="100"></div>
+      <div><label>Sıralama</label>
+        <select id="sort">
+          <option value="distance">Məsafə</option>
+          <option value="date">Tarix</option>
+          <option value="source">Mənbə</option>
+        </select></div>
+    </div>
+
+    <div class="row2">
+      <div><label>Tarixdən (YYYY-MM-DD)</label>
+        <input id="dateFrom" type="date"></div>
+      <div><label>Tarixə qədər</label>
+        <input id="dateTo" type="date"></div>
+    </div>
+
+    <div class="section-title">Növ filtri</div>
+    <div class="checks">
+      <label><input type="checkbox" class="type-f" value="photo" checked> Adi fotoqrafiya</label>
+      <label><input type="checkbox" class="type-f" value="street" checked> Küçə səviyyəli</label>
+      <label><input type="checkbox" class="type-f" value="panorama" checked> 360° panorama</label>
+      <label><input type="checkbox" class="type-f" value="aerial" checked> Aero</label>
+      <label><input type="checkbox" class="type-f" value="satellite" checked> peyk görüntüsü</label>
+    </div>
+
+    <div class="section-title">Mənbələr</div>
+    <div class="checks" id="sourceChecks"></div>
+
+    <div class="section-title">API açarları (təhlükəsiz saxlanılır)</div>
+    <label>Mapillary token <span id="mlyState" class="subtitle"></span></label>
+    <input id="mlyToken" type="password" placeholder="MLY|... (boş saxla = dəyişməz)">
+    <label>Flickr API açarı <span id="flkState" class="subtitle"></span></label>
+    <input id="flkKey" type="password" placeholder="32 simvol (boş saxla = dəyişməz)">
+    <label>Əlaqə URL (Wikimedia)</label>
+    <input id="contactUrl" type="text" placeholder="https://... və ya mailto:...">
+    <button class="btn-geoloc" onclick="saveSettings()">AÇARLARI SAXLA</button>
+
+    <button class="btn-search" id="searchBtn" onclick="doSearch()">AXTAR</button>
+
+    <div class="section-title">Mənbə statusları</div>
+    <div class="statuses" id="statuses"></div>
+
+    <div class="section-title">Nəticə sayı: <span id="count">—</span>
+      <span class="subtitle" id="duration"></span></div>
+  </aside>
+
+  <main class="main">
+    <div id="map"></div>
+    <div class="results-bar">
+      <span id="summaryText" class="muted">Axtarış üçün koordinatları daxil edin və AXTAR düyməsini basın.</span>
+    </div>
+    <div id="cards"><div class="empty" id="empty">Xəritədə nöqtə seçərək də başlaya bilərsiniz.</div></div>
+  </main>
+</div>
+
+
+<div id="lightbox" onclick="closeLightbox(event)" style="display:none;position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.96);padding:30px 15px 15px;place-items:center;">
+<button onclick="closeLightbox(event,true)" style="position:absolute;right:15px;top:15px;z-index:901;background:#333;color:white;padding:10px;border:0;border-radius:6px;">✕ Bağla</button>
+<img id="lightboxImg" src="" style="max-width:100%;max-height:92vh;object-fit:contain;border-radius:8px;">
+</div>
+<div id="panoModal">
+  <button class="close-btn" onclick="closePano()">✕ Bağla</button>
+  <div id="panoView"></div>
+</div>
+
+<script>
+let map, radiusCircle, resultMarkers = [], currentResults = [], panoViewer = null;
+
+const TYPE_COLORS = {
+  photo: '#4ade80', street: '#7cb8ff', panorama: '#bc8cff',
+  aerial: '#fbbf24', satellite: '#fb7185'
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[c]);
+}
+
+async function loadSettingsState() {
+  try {
+    const r = await fetch('/api/settings');
+    const d = await r.json();
+    document.getElementById('mlyState').textContent = d.mapillary_token_set ? '✓ aktiv' : '✗ yoxdur';
+    document.getElementById('flkState').textContent = d.flickr_api_key_set ? '✓ aktiv' : '✗ yoxdur';
+    if (!document.getElementById('contactUrl').value) {
+      document.getElementById('contactUrl').value = d.contact_url || '';
+    }
+  } catch (e) { /* non-critical */ }
+}
+
+async function saveSettings() {
+  const body = {};
+  const m = document.getElementById('mlyToken').value.trim();
+  const f = document.getElementById('flkKey').value.trim();
+  const c = document.getElementById('contactUrl').value.trim();
+  if (m) body.mapillary_token = m;
+  if (f) body.flickr_api_key = f;
+  if (c) body.contact_url = c;
+  if (!Object.keys(body).length) return alert('Dəyişiklik yoxdur.');
+
+  const btn = event.target;
+  btn.disabled = true; btn.textContent = 'SAXLANILIR...';
+  try {
+    const r = await fetch('/api/settings', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    document.getElementById('mlyToken').value = '';
+    document.getElementById('flkKey').value = '';
+    await loadSettingsState();       // refresh ✓/✗ states
+    await loadSources();           // refresh "(açar lazımdır)" hints
+    alert('Yadda saxlanıldı. Yeni provayderlər artıq aktivdir — axtarışı təkrarlayın.');
+  } catch (e) {
+    alert('Xəta: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'AÇARLARI SAXLA';
+  }
+}
+
+async function loadSources() {
+  const r = await fetch('/api/sources');
+  const d = await r.json();
+  const box = document.getElementById('sourceChecks');
+  box.innerHTML = d.sources.map(s => `
+    <label><input type="checkbox" class="src-f" value="${esc(s.name)}" checked>
+    ${esc(s.label)}${s.needs_key ? ' <span style="color:var(--skip)">(açar lazımdır)</span>' : ''}</label>
+  `).join('');
+}
+
+function useMyLocation() {
+  if (!navigator.geolocation) { alert('Geolokasiya dəstəklənmir'); return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    document.getElementById('lat').value = p.coords.latitude.toFixed(6);
+    document.getElementById('lon').value = p.coords.longitude.toFixed(6);
+    map.setView([p.coords.latitude, p.coords.longitude], 16);
+  });
+}
+
+function initMap() {
+  map = L.map('map').setView([40.4093, 49.8671], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap'
+  }).addTo(map);
+  map.on('click', e => {
+    document.getElementById('lat').value = e.latlng.lat.toFixed(6);
+    document.getElementById('lon').value = e.latlng.lng.toFixed(6);
+  });
+}
+
+function drawRadius() {
+  const lat = +document.getElementById('lat').value;
+  const lon = +document.getElementById('lon').value;
+  const radius = +document.getElementById('radius').value;
+  if (radiusCircle) map.removeLayer(radiusCircle);
+  radiusCircle = L.circle([lat, lon], {
+    radius: radius, color: '#4c8dff', weight: 2, fillOpacity: 0.08
+  }).addTo(map);
+  map.fitBounds(radiusCircle.getBounds());
+}
+
+function doSearch() {
+  clearTimeout(window._drawTimer);
+  window._drawTimer = setTimeout(async () => {
+    const lat = +document.getElementById('lat').value;
+    const lon = +document.getElementById('lon').value;
+    const radius = +document.getElementById('radius').value;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return alert('Koordinatları daxil edin');
+    drawRadius();
+
+    const src = [...document.querySelectorAll('.src-f:checked')].map(c => c.value);
+    const from = document.getElementById('dateFrom').value;
+    const to = document.getElementById('dateTo').value;
+
+    const btn = document.getElementById('searchBtn');
+    btn.disabled = true; btn.textContent = 'AXTARILIR...';
+    document.getElementById('empty').textContent = 'Bütün mənbələr soruşulur...';
+
+    const qs = new URLSearchParams({ lat, lon, radius });
+    if (from) qs.set('date_from', from);
+    if (to) qs.set('date_to', to);
+    if (src.length) qs.set('sources', src.join(','));
+
+    try {
+      const r = await fetch('/api/search?' + qs);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      currentResults = data.results || [];
+      renderStatuses(data.sources || {});
+      filterAndRender();
+      document.getElementById('summaryText').textContent =
+        `${data.total} nəticə • ${data.duration_ms} ms` +
+        (data.cached ? ' • keşdən' : '');
+    } catch (e) {
+      document.getElementById('empty').textContent = 'Xəta: ' + e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = 'AXTAR';
+    }
+  }, 200);
+}
+
+function renderStatuses(sources) {
+  const box = document.getElementById('statuses');
+  box.innerHTML = Object.entries(sources).map(([name, info]) => `
+    <div class="status-item ${info.status}">
+      <span>${esc(name)}</span>
+      <span class="dot">${info.status === 'ok' ? '✓ ' + info.count :
+        info.status === 'skipped' ? '▭ skipped' : '✕ ' + esc((info.message||'').slice(0,40))}</span>
+    </div>`).join('');
+}
+
+function filterAndRender() {
+  const types = [...document.querySelectorAll('.type-f:checked')].map(c => c.value);
+  const sort = document.getElementById('sort').value;
+  console.log("FILTER DEBUG", {
+    total: currentResults.length,
+    selectedTypes: types,
+    availableTypes: [...new Set(currentResults.map(r => r.image_type))]
+  });
+  let items = currentResults.filter(r => types.includes(r.image_type));
+  if (sort === 'distance') items.sort((a,b) => (a.distance_m||9e15)-(b.distance_m||9e15));
+  if (sort === 'date') items.sort((a,b) => (b.captured_at||b.uploaded_at||'').localeCompare(a.captured_at||a.uploaded_at||''));
+  if (sort === 'source') items.sort((a,b) => (a.source||'').localeCompare(b.source||''));
+  renderCards(items);
+  renderMarkers(items);
+  document.getElementById('count').textContent = currentResults.length + ' / ' + items.length + ' göstərilir';
+}
+
+function renderCards(items) {
+  const box = document.getElementById('cards');
+  const empty = () => { box.innerHTML = '<div class="empty">Nəticə yoxdur.</div>'; };
+  if (!items.length) return empty();
+
+  box.innerHTML = items.map(r => {
+    const img = r.thumbnail_url || r.image_url;
+    return `
+    <article class="card">
+      ${img ? `<img src="${esc(img)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{style:'height:170px;display:grid;place-items:center;color:#666;font-size:12px',innerHTML:'ön baxış yüklənmədi'}))" onclick="openLightbox(this.src, this.alt)">`
+             : '<div style="height:170px;display:grid;place-items:center;color:#666">preview yoxdur</div>'}
+      <div class="card-body">
+        <span class="tag ${esc(r.image_type)}">${esc(r.image_type).toUpperCase()}</span>
+        <h3>${esc(r.title || (r.source + ' ' + r.id))}</h3>
+        <div class="meta">
+          ${esc(r.source)} • ${r.distance_m != null ? r.distance_m + ' m' : '?'}<br>
+          ${r.captured_at ? '📆 ' + esc(r.captured_at.slice(0,10)) : ''}<br>
+          ${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}<br>
+          ${r.license ? '⚖ ' + esc(r.license) : ''}
+        </div>
+        <div class="links">
+          ${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">mənbə</a>` : ''}
+          ${r.image_url ? `<a href="${esc(r.image_url)}" target="_blank" rel="noopener">şəkil</a>` : ''}
+        </div>
+        ${r.is_panorama && r.image_url ? `<button class="pano-btn" onclick="panoFromServerItem('${esc(r.source)}','${esc(r.id)}')">360° bax</button>` : ''}
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function renderMarkers(items) {
+  resultMarkers.forEach(m => map.removeLayer(m));
+  resultMarkers = [];
+
+  for (const r of items) {
+    if (r.latitude == null || r.longitude == null) continue;
+
+    const color = TYPE_COLORS[r.image_type] || '#999';
+
+    const m = L.circleMarker([r.latitude, r.longitude], {
+      radius: 6,
+      color: color,
+      weight: 2,
+      fillColor: color,
+      fillOpacity: .7
+    }).addTo(map);
+
+    const preview = r.thumbnail_url || r.image_url;
+    const title = r.title || r.source;
+
+    const previewHtml = preview
+      ? `<img src="${esc(preview)}"
+          alt="${esc(title)}"
+          onclick="openLightbox(this.src,this.alt)"
+          style="display:block;width:220px;height:145px;object-fit:cover;border-radius:7px;cursor:zoom-in;margin-bottom:8px;">`
+      : '<div style="padding:15px;color:#888">Şəkil mövcud deyil</div>';
+
+    m.bindPopup(`
+      <div style="width:220px;max-width:100%">
+        ${previewHtml}
+        <b>${esc(title)}</b>
+        <div style="font-size:12px;color:#777;margin-top:5px">
+          ${esc(r.source)}<br>
+          ${r.distance_m ?? '?'} m
+        </div>
+        ${r.source_url
+          ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Mənbəyə keç</a>`
+          : ''}
+      </div>
+    `, {
+      maxWidth: 250,
+      minWidth: 220
+    });
+
+    resultMarkers.push(m);
+  }
+}
+
+function panoFromServerItem(source, id) {
+  const r = currentResults.find(x => x.source === source && String(x.id) === String(id));
+  if (r && r.image_url) openPanoViewer(r.image_url);
+}
+
+function openLightbox(url, title) {
+  if (!url) return;
+  const box = document.getElementById('lightbox');
+  const img = document.getElementById('lightboxImg');
+  img.src = url;
+  img.alt = title || '';
+  box.style.display = 'grid';
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox(ev, force) {
+  if (!force && ev.target !== document.getElementById('lightbox')) return;
+  const box = document.getElementById('lightbox');
+  box.style.display = 'none';
+  document.getElementById('lightboxImg').src = '';
+  document.body.style.overflow = '';
+}
+
+// kept for backward compat: panorama cards call panoFromServerItem directly
+function openPanoByItem(index) { /* legacy shim, no longer used */ }
+
+function openPanoViewer(url) {
+  document.getElementById('panoModal').style.display = 'block';
+  if (panoViewer) panoViewer.destroy();
+  panoViewer = pannellum.viewer('panoView', {
+    type: 'equirectangular', panorama: url, autoLoad: true,
+    showZoomCtrl: true, compass: true
+  });
+}
+
+function closePano() {
+  document.getElementById('panoModal').style.display = 'none';
+  if (panoViewer) { panoViewer.destroy(); panoViewer = null; }
+}
+
+initMap();
+loadSources();
+loadSettingsState();
+[...document.querySelectorAll('.type-f')].forEach(c => c.onchange = filterAndRender);
+document.getElementById('sort').onchange = filterAndRender;
+</script>
+</body>
+</html>
