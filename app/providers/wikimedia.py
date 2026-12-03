@@ -32,7 +32,7 @@ class WikimediaProvider(GeoProvider):
     # gsradius limits: 10..10000 meters. Clamp anything else.
     MIN_RADIUS = 10
     MAX_RADIUS = 10000
-    PAGE_LIMIT = 500  # gslimit max for standard users is 500
+    PAGE_LIMIT = 50  # gslimit max for standard users is 500
 
     async def search(
         self,
